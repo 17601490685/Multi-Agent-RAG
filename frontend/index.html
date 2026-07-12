@@ -1,0 +1,296 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Multi-Agent RAG SQL MVP</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --bg: #f6f4fb;
+      --card: #ffffff;
+      --text: #1f2430;
+      --muted: #667085;
+      --border: #ddd6ef;
+      --brand: #7c3aed;
+      --brand-soft: #ede9fe;
+      --danger: #b42318;
+      --warn: #b54708;
+      --ok: #067647;
+      font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--bg); color: var(--text); }
+    header { padding: 28px 32px 12px; }
+    h1 { margin: 0 0 8px; font-size: 24px; }
+    p { margin: 0; color: var(--muted); line-height: 1.6; }
+    main { display: grid; grid-template-columns: 330px 1fr; gap: 16px; padding: 16px 32px 32px; }
+    section, aside { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 16px; box-shadow: 0 8px 24px rgba(31, 36, 48, .04); }
+    h2 { font-size: 16px; margin: 0 0 12px; }
+    h3 { font-size: 14px; margin: 16px 0 8px; }
+    textarea { width: 100%; min-height: 110px; resize: vertical; border: 1px solid var(--border); border-radius: 10px; padding: 12px; font: 14px/1.5 ui-sans-serif, system-ui; color: var(--text); }
+    input[type="file"] { width: 100%; border: 1px dashed var(--border); border-radius: 10px; padding: 10px; background: #fff; color: var(--muted); }
+    button { border: 0; border-radius: 10px; padding: 10px 14px; background: var(--brand); color: white; font-weight: 700; cursor: pointer; }
+    button.secondary { background: var(--brand-soft); color: var(--brand); }
+    button:disabled { opacity: .55; cursor: not-allowed; }
+    .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+    .examples { display: grid; gap: 8px; margin-top: 10px; }
+    .example { text-align: left; font-weight: 600; background: var(--brand-soft); color: var(--brand); }
+    .schema-table { border: 1px solid var(--border); border-radius: 10px; padding: 10px; margin: 10px 0; }
+    .schema-table strong { display: block; margin-bottom: 6px; }
+    .chip { display: inline-flex; margin: 3px; padding: 3px 8px; border-radius: 999px; background: #f2f4f7; color: var(--muted); font-size: 12px; }
+    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+    pre { background: #111827; color: #e5e7eb; border-radius: 12px; padding: 14px; overflow: auto; min-height: 140px; line-height: 1.5; }
+    .steps { display: grid; gap: 8px; }
+    .step { border: 1px solid var(--border); border-radius: 10px; padding: 10px; }
+    .step strong { display: block; font-size: 13px; margin-bottom: 4px; color: var(--brand); }
+    .step span { color: var(--muted); font-size: 13px; line-height: 1.5; }
+    .knowledge { display: grid; gap: 8px; }
+    .knowledge-item { border: 1px solid var(--border); border-radius: 10px; padding: 10px; background: #fff; }
+    .knowledge-item strong { display: block; font-size: 13px; color: var(--text); margin-bottom: 4px; }
+    .knowledge-item span { display: inline-flex; margin-right: 6px; margin-bottom: 6px; padding: 2px 7px; border-radius: 999px; background: var(--brand-soft); color: var(--brand); font-size: 12px; font-weight: 700; }
+    .knowledge-item p { font-size: 13px; line-height: 1.5; }
+    table { border-collapse: collapse; width: 100%; background: white; border-radius: 12px; overflow: hidden; }
+    th, td { border-bottom: 1px solid var(--border); text-align: left; padding: 9px 10px; font-size: 13px; white-space: nowrap; }
+    th { background: var(--brand-soft); color: var(--brand); }
+    .table-wrap { overflow: auto; border: 1px solid var(--border); border-radius: 12px; max-height: 360px; }
+    .badge { display: inline-flex; align-items: center; border-radius: 999px; padding: 4px 10px; font-size: 12px; font-weight: 700; }
+    .low { background: #dcfae6; color: var(--ok); }
+    .medium { background: #fef0c7; color: var(--warn); }
+    .high { background: #fee4e2; color: var(--danger); }
+    .message { margin-top: 10px; color: var(--muted); }
+    .small-pre { min-height: 80px; max-height: 220px; font-size: 12px; }
+    @media (max-width: 980px) {
+      main, .grid { grid-template-columns: 1fr; }
+      header, main { padding-left: 16px; padding-right: 16px; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Multi-Agent RAG SQL MVP</h1>
+    <p>自然语言生成 SQL、Schema 召回、SQL 预览、安全校验、结果表格和受控 DDL/DML 操作。</p>
+  </header>
+  <main>
+    <aside>
+      <h2>数据库 Schema</h2>
+      <div class="schema-table">
+        <strong>导入 Oracle 表结构 Excel</strong>
+        <input id="schemaFile" type="file" accept=".xlsx,.xlsm" />
+        <div class="row" style="margin-top:8px">
+          <button class="secondary" id="importSchema">导入 Schema</button>
+        </div>
+        <p class="message" id="importMessage">Excel 至少包含：表名、字段名；推荐包含：表注释、字段注释。类型、主键可自动推断。</p>
+        <textarea id="schemaText" style="margin-top:10px;min-height:150px" placeholder="也可以直接粘贴：&#10;表名&#9;表注释&#9;字段名&#9;字段注释&#10;goods&#9;商品表&#9;gid&#9;商品id"></textarea>
+        <div class="row" style="margin-top:8px">
+          <button class="secondary" id="importSchemaText">导入粘贴内容</button>
+        </div>
+      </div>
+      <div id="schema">加载中...</div>
+      <h3>导入 DDL 预览</h3>
+      <pre class="small-pre" id="ddlPreview">暂无导入</pre>
+    </aside>
+
+    <section>
+      <div class="grid">
+        <div>
+          <h2>自然语言查询</h2>
+          <textarea id="question">查询今年所有已完成项目，按部门分组，并计算每个部门的平均预算</textarea>
+          <div class="row" style="margin-top:10px">
+            <button id="runQuery">生成并执行 SQL</button>
+            <button class="secondary" id="previewQuery">只生成 SQL</button>
+          </div>
+          <div class="examples">
+            <button class="example">查询今年所有已完成项目，按部门分组，并计算每个部门的平均预算</button>
+            <button class="example">统计近30天各部门销售额、订单数和客单价</button>
+            <button class="example">列出客户、部门、城市、订单数和累计金额</button>
+          </div>
+        </div>
+        <div>
+          <h2>DDL / DML 操作面板</h2>
+          <textarea id="operation">创建一个名为 test_table 的新表，包含 id 和 name 字段</textarea>
+          <div class="row" style="margin-top:10px">
+            <button id="previewOperation">预览操作 SQL</button>
+            <button class="secondary" id="confirmOperation">确认执行低中风险操作</button>
+          </div>
+          <p class="message">高风险操作默认只预览，例如 UPDATE、DELETE。生产环境应接入角色权限和审批流。</p>
+        </div>
+      </div>
+
+      <h3>生成的 SQL <span id="risk"></span></h3>
+      <pre id="sql">等待生成...</pre>
+      <p class="message" id="message"></p>
+
+      <div class="grid">
+        <div>
+          <h3>Agent 步骤</h3>
+          <div class="steps" id="steps"></div>
+        </div>
+        <div>
+          <h3>RAG 命中上下文</h3>
+          <div class="row" style="margin-bottom:8px">
+            <button class="secondary" id="testKnowledge">按当前问题检索知识库</button>
+          </div>
+          <div class="knowledge" id="ragContext">暂无召回内容</div>
+        </div>
+      </div>
+
+      <h3>查询结果</h3>
+      <div class="table-wrap" id="result">暂无结果</div>
+    </section>
+  </main>
+
+  <script>
+    const $ = (id) => document.getElementById(id);
+
+    function setLoading(loading) {
+      ["runQuery", "previewQuery", "previewOperation", "confirmOperation", "testKnowledge", "importSchema", "importSchemaText"].forEach(id => $(id).disabled = loading);
+    }
+
+    function renderSchema(data) {
+      $("schema").innerHTML = data.tables.map(table => `
+        <div class="schema-table">
+          <strong>${table.name}</strong>
+          ${table.columns.map(col => `<span class="chip">${col.name}: ${col.type || "TEXT"}${col.comment ? " / " + col.comment : ""}</span>`).join("")}
+        </div>
+      `).join("");
+    }
+
+    function renderSteps(steps = []) {
+      $("steps").innerHTML = steps.map(step => `
+        <div class="step"><strong>${step.agent}</strong><span>${step.output}</span></div>
+      `).join("") || "暂无步骤";
+    }
+
+    function renderRows(columns = [], rows = []) {
+      if (!rows.length) {
+        $("result").innerHTML = "暂无结果";
+        return;
+      }
+      $("result").innerHTML = `
+        <table>
+          <thead><tr>${columns.map(c => `<th>${c}</th>`).join("")}</tr></thead>
+          <tbody>
+            ${rows.map(row => `<tr>${columns.map(c => `<td>${row[c] ?? ""}</td>`).join("")}</tr>`).join("")}
+          </tbody>
+        </table>
+      `;
+    }
+
+    function renderRagContext(items = []) {
+      if (!items.length) {
+        $("ragContext").innerHTML = "暂无召回内容";
+        return;
+      }
+      $("ragContext").innerHTML = items.map(item => `
+        <div class="knowledge-item">
+          <strong>${item.title}</strong>
+          <span>${item.kind}</span><span>score ${item.score}</span>
+          <p>${item.content}</p>
+        </div>
+      `).join("");
+    }
+
+    function renderResponse(data) {
+      $("sql").textContent = data.sql || "未生成 SQL";
+      $("message").textContent = data.message || "";
+      $("risk").innerHTML = data.risk ? `<span class="badge ${data.risk}">${data.risk}</span>` : "";
+      renderSteps(data.steps);
+      renderRagContext(data.rag_context);
+      renderRows(data.columns, data.rows);
+    }
+
+    async function postJson(url, body) {
+      setLoading(true);
+      try {
+        const res = await fetch(url, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body)
+        });
+        if (!res.ok) throw new Error(await res.text());
+        return await res.json();
+      } finally {
+        setLoading(false);
+      }
+    }
+
+    async function uploadSchema() {
+      const file = $("schemaFile").files[0];
+      if (!file) {
+        $("importMessage").textContent = "请先选择一个 Excel 文件。";
+        return;
+      }
+      const formData = new FormData();
+      formData.append("file", file);
+      setLoading(true);
+      try {
+        const res = await fetch("/api/import-schema", { method: "POST", body: formData });
+        if (!res.ok) throw new Error(await res.text());
+        const data = await res.json();
+        $("importMessage").textContent = `${data.message} 导入 ${data.tables} 张表、${data.columns} 个字段。`;
+        $("ddlPreview").textContent = data.ddl_preview || "无 DDL 预览";
+        $("operation").value = data.ddl_preview || $("operation").value;
+        await loadSchema();
+      } catch (err) {
+        $("importMessage").textContent = `导入失败：${err.message}`;
+      } finally {
+        setLoading(false);
+      }
+    }
+
+    async function importSchemaText() {
+      const content = $("schemaText").value.trim();
+      if (!content) {
+        $("importMessage").textContent = "请先粘贴表结构内容。";
+        return;
+      }
+      const data = await postJson("/api/import-schema-text", { content, source_name: "manual_paste" });
+      $("importMessage").textContent = `${data.message} 导入 ${data.tables} 张表、${data.columns} 个字段。`;
+      $("ddlPreview").textContent = data.ddl_preview || "无 DDL 预览";
+      $("operation").value = data.ddl_preview || $("operation").value;
+      await loadSchema();
+    }
+
+    async function loadSchema() {
+      const res = await fetch("/api/schema");
+      renderSchema(await res.json());
+    }
+
+    $("runQuery").addEventListener("click", async () => {
+      renderResponse(await postJson("/api/query", { question: $("question").value, execute: true }));
+    });
+
+    $("previewQuery").addEventListener("click", async () => {
+      renderResponse(await postJson("/api/query", { question: $("question").value, execute: false }));
+    });
+
+    $("previewOperation").addEventListener("click", async () => {
+      const data = await postJson("/api/operation", { instruction: $("operation").value, confirm: false });
+      renderResponse({ ...data, columns: [], rows: [] });
+    });
+
+    $("confirmOperation").addEventListener("click", async () => {
+      const data = await postJson("/api/operation", { instruction: $("operation").value, confirm: true });
+      renderResponse({ ...data, columns: [], rows: [] });
+      loadSchema();
+    });
+
+    $("importSchema").addEventListener("click", uploadSchema);
+    $("importSchemaText").addEventListener("click", importSchemaText);
+
+    $("testKnowledge").addEventListener("click", async () => {
+      const res = await fetch(`/api/knowledge?q=${encodeURIComponent($("question").value)}&top_k=5`);
+      renderRagContext(await res.json());
+    });
+
+    document.querySelectorAll(".example").forEach(btn => {
+      btn.addEventListener("click", () => {
+        $("question").value = btn.textContent.trim();
+      });
+    });
+
+    loadSchema();
+  </script>
+</body>
+</html>
